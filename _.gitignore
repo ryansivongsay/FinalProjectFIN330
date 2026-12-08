@@ -1,6 +1,497 @@
-.streamlit/secrets.toml
-__pycache__/
-*.pyc
-.venv/
-.env
-.pytest_cache/
+
+import streamlit as st
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+from stock_analysis import analyze_stock
+from portfolio import analyze_portfolio
+
+
+# ==========================================
+# PAGE CONFIGURATION
+# ==========================================
+
+st.set_page_config(
+    page_title="Stock & Portfolio Dashboard",
+    page_icon="📈",
+    layout="wide"
+)
+
+st.title("📈 Stock Analysis & Portfolio Dashboard")
+
+st.caption(
+    "Analyze individual stocks, monitor portfolio performance, "
+    "and evaluate market trends."
+)
+
+
+# ==========================================
+# SIDEBAR NAVIGATION
+# ==========================================
+
+st.sidebar.title("Navigation")
+
+page = st.sidebar.radio(
+    "Select Dashboard",
+    [
+        "Individual Stock Analysis",
+        "Portfolio Performance"
+    ]
+)
+
+
+# ==========================================
+# INDIVIDUAL STOCK ANALYSIS
+# ==========================================
+
+if page == "Individual Stock Analysis":
+
+    st.header("Individual Stock Analysis")
+
+    ticker = st.text_input(
+        "Enter Stock Ticker",
+        value="PLTR"
+    ).upper().strip()
+
+    period = st.selectbox(
+        "Historical Data Period",
+        ["3mo", "6mo", "1y", "2y", "5y"],
+        index=1
+    )
+
+    if st.button("Analyze Stock", type="primary"):
+
+        try:
+
+            with st.spinner("Analyzing stock data..."):
+
+                result = analyze_stock(ticker, period)
+
+                st.session_state["stock_result"] = result
+
+        except Exception as e:
+
+            st.error(f"Unable to analyze stock: {e}")
+
+    if "stock_result" in st.session_state:
+
+        result = st.session_state["stock_result"]
+
+        st.subheader(
+            f"{result['ticker']} Stock Overview"
+        )
+
+        # Metric cards
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric(
+            "Latest Closing Price",
+            f"${result['current_price']:,.2f}"
+        )
+
+        col2.metric(
+            "20-Day Moving Average",
+            f"${result['ma20']:,.2f}"
+        )
+
+        col3.metric(
+            "50-Day Moving Average",
+            f"${result['ma50']:,.2f}"
+        )
+
+        col4.metric(
+            "14-Day RSI",
+            f"{result['rsi']:.2f}",
+            result["rsi_status"]
+        )
+
+        st.divider()
+
+        # Trend and volatility
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Stock Trend",
+            result["trend"]
+        )
+
+        col2.metric(
+            "Annualized Volatility",
+            f"{result['volatility']:.2f}%"
+        )
+
+        col3.metric(
+            "Volatility Classification",
+            result["volatility_status"]
+        )
+
+        st.divider()
+
+        # Recommendation
+        st.subheader("Technical Trading Signal")
+
+        recommendation = result["recommendation"]
+
+        if recommendation == "BUY":
+            st.success("BUY - Bullish technical signal")
+
+        elif recommendation == "SELL":
+            st.error("SELL - Bearish technical signal")
+
+        else:
+            st.info("HOLD - Mixed technical indicators")
+
+        st.write(
+            f"Technical Score: {result['score']}"
+        )
+
+        st.subheader("Stock Price & Moving Averages")
+
+        data = result["data"]
+
+        fig = go.Figure()
+
+        fig.add_trace(
+            go.Scatter(
+                x=data.index,
+                y=data["Close"],
+                name="Closing Price",
+                line=dict(color="#2563eb", width=2)
+            )
+        )
+
+        fig.add_trace(
+            go.Scatter(
+                x=data.index,
+                y=data["20_MA"],
+                name="20-Day MA",
+                line=dict(color="#f59e0b")
+            )
+        )
+
+        fig.add_trace(
+            go.Scatter(
+                x=data.index,
+                y=data["50_MA"],
+                name="50-Day MA",
+                line=dict(color="#dc2626")
+            )
+        )
+
+        fig.update_layout(
+            height=500,
+            xaxis_title="Date",
+            yaxis_title="Price ($)",
+            hovermode="x unified",
+            template="plotly_white"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+        # RSI chart
+        st.subheader("Relative Strength Index")
+
+        rsi_fig = go.Figure()
+
+        rsi_fig.add_trace(
+            go.Scatter(
+                x=data.index,
+                y=data["RSI"],
+                name="14-Day RSI",
+                line=dict(color="#8b5cf6", width=2)
+            )
+        )
+
+        rsi_fig.add_hline(
+            y=70,
+            line_dash="dash",
+            line_color="red",
+            annotation_text="Overbought"
+        )
+
+        rsi_fig.add_hline(
+            y=30,
+            line_dash="dash",
+            line_color="green",
+            annotation_text="Oversold"
+        )
+
+        rsi_fig.update_layout(
+            height=350,
+            yaxis=dict(range=[0, 100]),
+            template="plotly_white"
+        )
+
+        st.plotly_chart(
+            rsi_fig,
+            use_container_width=True
+        )
+
+        # Interpretation
+        st.subheader("Stock Analysis Interpretation")
+
+        for item in result["interpretation"]:
+            st.write(f"- {item}")
+
+        # Historical data
+        with st.expander("View Historical Stock Data"):
+
+            st.dataframe(
+                data[
+                    [
+                        "Close",
+                        "20_MA",
+                        "50_MA",
+                        "RSI",
+                        "Volatility"
+                    ]
+                ].tail(30),
+                use_container_width=True
+            )
+
+            csv = data.to_csv().encode("utf-8")
+
+            st.download_button(
+                "Download Stock Data",
+                csv,
+                file_name=f"{ticker}_analysis.csv",
+                mime="text/csv"
+            )
+
+
+# ==========================================
+# PORTFOLIO PERFORMANCE DASHBOARD
+# ==========================================
+
+elif page == "Portfolio Performance":
+
+    st.header("Portfolio Performance Dashboard")
+
+    st.write(
+        "Enter your stock holdings to calculate "
+        "portfolio value, returns, and allocation."
+    )
+
+    # Default sample portfolio
+    default_holdings = pd.DataFrame({
+        "Ticker": ["PLTR", "NVDA", "AAPL"],
+        "Shares": [10.0, 5.0, 10.0],
+        "Avg Cost": [100.0, 150.0, 200.0]
+    })
+
+    st.subheader("Portfolio Holdings")
+
+    holdings = st.data_editor(
+        default_holdings,
+        num_rows="dynamic",
+        use_container_width=True,
+        key="portfolio_editor",
+        column_config={
+            "Ticker": st.column_config.TextColumn(
+                "Stock Ticker"
+            ),
+            "Shares": st.column_config.NumberColumn(
+                "Shares Owned",
+                min_value=0.0
+            ),
+            "Avg Cost": st.column_config.NumberColumn(
+                "Average Purchase Price ($)",
+                min_value=0.0
+            )
+        }
+    )
+
+    portfolio_period = st.selectbox(
+        "Portfolio Historical Period",
+        ["6mo", "1y", "2y", "5y"],
+        index=1
+    )
+
+    if st.button("Analyze Portfolio", type="primary"):
+
+        try:
+
+            clean_holdings = holdings.to_dict(
+                orient="records"
+            )
+
+            valid_holdings = [
+                h for h in clean_holdings
+                if str(h["Ticker"]).strip()
+                and pd.notna(h["Shares"])
+                and pd.notna(h["Avg Cost"])
+                and float(h["Shares"]) > 0
+                and float(h["Avg Cost"]) >= 0
+            ]
+
+            if not valid_holdings:
+                st.error("Please enter valid portfolio holdings.")
+
+            else:
+
+                with st.spinner("Calculating portfolio performance..."):
+
+                    portfolio = analyze_portfolio(
+                        valid_holdings,
+                        portfolio_period
+                    )
+
+                    st.session_state[
+                        "portfolio_result"
+                    ] = portfolio
+
+        except Exception as e:
+
+            st.error(f"Portfolio analysis failed: {e}")
+
+    if "portfolio_result" in st.session_state:
+
+        portfolio = st.session_state[
+            "portfolio_result"
+        ]
+
+        st.divider()
+
+        # Portfolio overview
+        st.subheader("Portfolio Overview")
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric(
+            "Portfolio Market Value",
+            f"${portfolio['current_value']:,.2f}"
+        )
+
+        col2.metric(
+            "Total Cost Basis",
+            f"${portfolio['cost_basis']:,.2f}"
+        )
+
+        col3.metric(
+            "Total Gain / Loss",
+            f"${portfolio['total_gain']:,.2f}",
+            f"{portfolio['total_return']:.2f}%"
+        )
+
+        col4.metric(
+            "Annualized Volatility",
+            f"{portfolio['volatility']:.2f}%"
+        )
+
+        # Holdings table
+        st.subheader("Individual Holdings")
+
+        st.dataframe(
+            portfolio["positions"].style.format({
+                "Current Price": "${:,.2f}",
+                "Market Value": "${:,.2f}",
+                "Cost Basis": "${:,.2f}",
+                "Gain/Loss": "${:,.2f}",
+                "Return %": "{:.2f}%",
+                "Weight %": "{:.2f}%"
+            }),
+            use_container_width=True
+        )
+
+        # Portfolio allocation
+        st.subheader("Portfolio Allocation")
+
+        positions = portfolio["positions"]
+
+        allocation_fig = go.Figure(
+            data=[
+                go.Pie(
+                    labels=positions["Ticker"],
+                    values=positions["Market Value"],
+                    hole=0.45
+                )
+            ]
+        )
+
+        allocation_fig.update_layout(
+            height=400,
+            template="plotly_white"
+        )
+
+        st.plotly_chart(
+            allocation_fig,
+            use_container_width=True
+        )
+
+        # Historical portfolio value
+        st.subheader("Historical Portfolio Performance")
+
+        history = portfolio["portfolio_history"]
+
+        history_fig = go.Figure()
+
+        history_fig.add_trace(
+            go.Scatter(
+                x=history.index,
+                y=history.values,
+                name="Portfolio Value",
+                line=dict(color="#2563eb", width=3)
+            )
+        )
+
+        history_fig.update_layout(
+            height=450,
+            xaxis_title="Date",
+            yaxis_title="Portfolio Value ($)",
+            hovermode="x unified",
+            template="plotly_white"
+        )
+
+        st.plotly_chart(
+            history_fig,
+            use_container_width=True
+        )
+
+        # Benchmark comparison
+        st.subheader("S&P 500 Benchmark Comparison")
+
+        if portfolio["comparison"] is not None:
+
+            comparison = portfolio["comparison"]
+
+            col1, col2 = st.columns(2)
+
+            col1.metric(
+                "Portfolio Period Return",
+                f"{comparison['Portfolio']:.2f}%"
+            )
+
+            col2.metric(
+                "S&P 500 Period Return",
+                f"{comparison['S&P 500 (SPY)']:.2f}%"
+            )
+
+        else:
+
+            st.warning(
+                "Benchmark data is unavailable for this period."
+            )
+
+        # Download portfolio report
+        csv = positions.to_csv(index=False).encode("utf-8")
+
+        st.download_button(
+            "Download Portfolio Report",
+            csv,
+            file_name="portfolio_report.csv",
+            mime="text/csv"
+        )
+
+st.sidebar.divider()
+
+st.sidebar.caption(
+    "Market data powered by Yahoo Finance."
+)
+
+st.sidebar.caption(
+    "For educational and informational purposes only."
+)
